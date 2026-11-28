@@ -137,7 +137,7 @@ export abstract class BaseAtsAdapter {
       case "select":
         return b.selectByLabel(el, r.value);
       case "radio": {
-        const radios = await b.findAll(form, `input[type=radio][name="${field.name.replace(/"/g, '\\"')}"]`);
+        const radios = await b.findAll(form, `input[type=radio][name="${(field.name ?? "").replace(/"/g, '\\"')}"]`);
         for (const radio of radios) {
           const text = await b.exec<string>("return (arguments[0].closest('label')?.innerText || arguments[0].value).trim()", radio);
           if (text === r.value) return b.click(radio);

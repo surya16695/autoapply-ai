@@ -27,7 +27,8 @@ function loadPlaywright(): { chromium: { launch(o: object): Promise<any> } } | u
 }
 const pw = loadPlaywright();
 const chromePath = process.env.CHROME_PATH ?? ["/usr/bin/google-chrome", "/usr/bin/chromium"].find(existsSync);
-const skip = !pw || !chromePath ? "playwright/chrome not available" : false;
+// Without a system Chrome, fall back to Playwright's bundled Chromium (must be installed).
+const skip = !pw ? "playwright not available" : false;
 
 const PROFILE: CandidateProfile = {
   firstName: "Priya",
@@ -70,7 +71,7 @@ describe("adapters in a real browser", { skip }, () => {
     });
     await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
     base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
-    browser = await pw!.chromium.launch({ executablePath: chromePath, args: ["--no-sandbox"] });
+    browser = await pw!.chromium.launch({ ...(chromePath ? { executablePath: chromePath } : {}), args: ["--no-sandbox"] });
   });
 
   after(async () => {

@@ -11,7 +11,7 @@
     "build": "turbo run build",
     "lint": "turbo run lint",
     "typecheck": "turbo run typecheck",
-    "test": "turbo run test && node --test tests/*.test.ts",
+    "test": "pnpm -r --if-present run test && node --test tests/*.test.ts",
     "db:generate": "pnpm --filter @autoapply/db exec prisma generate",
     "db:migrate": "pnpm --filter @autoapply/db exec prisma migrate dev",
     "db:seed": "pnpm --filter @autoapply/db exec tsx prisma/seed.ts",
