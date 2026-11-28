@@ -24,13 +24,8 @@ jobs:
           export CHROME_PATH="$(command -v google-chrome || command -v google-chrome-stable || command -v chromium || true)"
           if [ -z "$CHROME_PATH" ]; then pnpm --filter @autoapply/automation exec playwright install chromium; fi
           pnpm test:e2e
-      - name: Typecheck (verified packages)
-        run: pnpm --filter @autoapply/core --filter @autoapply/connectors --filter @autoapply/email run typecheck
-      # Apps and Selenium wiring have not been typechecked against installed deps yet.
-      # Non-blocking until the first green run; then remove continue-on-error.
-      - name: Typecheck (apps, automation — non-blocking)
-        continue-on-error: true
-        run: pnpm --no-bail --filter @autoapply/automation --filter @autoapply/worker --filter @autoapply/web --filter @autoapply/db run typecheck
+      - name: Typecheck (all packages and apps)
+        run: pnpm --no-bail -r --if-present run typecheck
 
   security:
     runs-on: ubuntu-latest

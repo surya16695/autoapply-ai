@@ -1,6 +1,6 @@
 import { decide, DEFAULT_POLICY, jobFingerprint, scoreMatch, type JobPosting, type ParsedResume, type SearchPreferences } from "@autoapply/core";
 import { resolveTarget } from "@autoapply/automation";
-import { nearestJobs, prisma } from "@autoapply/db";
+import { nearestJobs, prisma, Prisma } from "@autoapply/db";
 import { createEmbedder } from "../embedder.ts";
 import { enqueue, Q } from "../queues.ts";
 import { audit } from "../audit.ts";
@@ -86,10 +86,11 @@ export async function matchUser({ userId }: { userId: string }) {
       const target = resolveTarget(j.url, { greenhouseBoard: (j.company.atsBoards as Record<string, string>)?.greenhouse });
       const d = decide(posting, m, target.mode, policy, history);
 
+      const breakdown = m.breakdown as unknown as Prisma.InputJsonObject;
       await prisma.jobMatch.upsert({
         where: { userId_jobId: { userId, jobId: j.id } },
-        create: { userId, jobId: j.id, resumeId: resume.id, score: m.score, breakdown: m.breakdown, matchedSkills: m.matchedSkills, missingSkills: m.missingSkills, eligible: m.eligible, decision: d.action, decisionReasons: d.reasons },
-        update: { score: m.score, breakdown: m.breakdown, decision: d.action, decisionReasons: d.reasons },
+        create: { userId, jobId: j.id, resumeId: resume.id, score: m.score, breakdown, matchedSkills: m.matchedSkills, missingSkills: m.missingSkills, eligible: m.eligible, decision: d.action, decisionReasons: d.reasons },
+        update: { score: m.score, breakdown, decision: d.action, decisionReasons: d.reasons },
       });
       if (d.action === "skip") continue;
 

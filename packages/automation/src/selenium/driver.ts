@@ -11,9 +11,9 @@ import * as remote from "selenium-webdriver/remote";
  * We identify honestly: no stealth plugins, no user-agent spoofing, no fingerprint evasion.
  */
 export async function createDriver(): Promise<WebDriver> {
-  const options = new chrome.Options()
-    .addArguments("--headless=new", "--no-sandbox", "--disable-dev-shm-usage", "--window-size=1366,900")
-    .addArguments("--lang=en-US");
+  // addArguments() is typed to return the base chromium Options, so don't chain it.
+  const options = new chrome.Options();
+  options.addArguments("--headless=new", "--no-sandbox", "--disable-dev-shm-usage", "--window-size=1366,900", "--lang=en-US");
   const driver = await new Builder()
     .forBrowser("chrome")
     .usingServer(process.env.SELENIUM_REMOTE_URL ?? "http://localhost:4444/wd/hub")
