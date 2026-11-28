@@ -1,8 +1,6 @@
-import Stripe from "stripe";
 import { prisma } from "@autoapply/db";
 import { route } from "@/lib/server";
-
-const stripe = new Stripe(process.env.STRIPE_SECRET_KEY ?? "sk_test_placeholder");
+import { stripe } from "@/lib/stripe";
 
 export const POST = route(async ({ userId, req }) => {
   const plan = (await req.formData()).get("plan");
@@ -11,10 +9,10 @@ export const POST = route(async ({ userId, req }) => {
   const user = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
   let customer = user.stripeCustomerId;
   if (!customer) {
-    customer = (await stripe.customers.create({ email: user.email, metadata: { userId } })).id;
+    customer = (await stripe().customers.create({ email: user.email, metadata: { userId } })).id;
     await prisma.user.update({ where: { id: userId }, data: { stripeCustomerId: customer } });
   }
-  const session = await stripe.checkout.sessions.create({
+  const session = await stripe().checkout.sessions.create({
     mode: "subscription",
     customer,
     line_items: [{ price: process.env.STRIPE_PRICE_PRO, quantity: 1 }],

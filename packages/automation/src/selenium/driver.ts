@@ -1,6 +1,7 @@
 import { Builder, type WebDriver } from "selenium-webdriver";
-import chrome from "selenium-webdriver/chrome.js";
-import remote from "selenium-webdriver/remote/index.js";
+// Extensionless subpaths: resolved by tsx at runtime and by @types/selenium-webdriver at compile time.
+import * as chrome from "selenium-webdriver/chrome";
+import * as remote from "selenium-webdriver/remote";
 
 /**
  * One isolated browser session per application. Sessions run on a Selenium Grid

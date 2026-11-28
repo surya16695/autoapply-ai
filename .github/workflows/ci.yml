@@ -30,7 +30,7 @@ jobs:
       # Non-blocking until the first green run; then remove continue-on-error.
       - name: Typecheck (apps, automation — non-blocking)
         continue-on-error: true
-        run: pnpm --filter @autoapply/automation --filter @autoapply/worker --filter @autoapply/web --filter @autoapply/db run typecheck
+        run: pnpm --no-bail --filter @autoapply/automation --filter @autoapply/worker --filter @autoapply/web --filter @autoapply/db run typecheck
 
   security:
     runs-on: ubuntu-latest
