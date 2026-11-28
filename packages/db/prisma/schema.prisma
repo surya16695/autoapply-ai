@@ -98,11 +98,50 @@ enum ConsentType {
   SENSITIVE_ANSWERS // EEO / diversity questions
 }
 
+// ---------- White-label tenancy ----------
+// Every row that belongs to a customer is scoped by tenantId. The default consumer brand is
+// the "autoapply" tenant; agencies, outplacement firms and universities get their own tenant
+// with branding, custom domain, email sender and employer integrations.
+
+model Tenant {
+  id            String   @id @default(cuid())
+  slug          String   @unique // subdomain: <slug>.autoapply.ai
+  name          String
+  customDomain  String?  @unique // e.g. careers-boost.agency.com (CNAME → edge)
+  kind          String   @default("consumer") // consumer | agency | outplacement | university
+  branding      Json     @default("{}") // { logoUrl, primary, accent, productName, supportEmail }
+  emailFrom     String?
+  sendgridSubuser String?
+  features      Json     @default("{}") // feature flags / plan limits
+  createdAt     DateTime @default(now())
+
+  users         User[]
+  employerKeys  EmployerIntegration[]
+}
+
+/// Employer-authorised ATS credentials (Greenhouse Job Board key, Lever apply key) held by a
+/// tenant — enables api_submit for that employer's jobs instead of browser automation.
+model EmployerIntegration {
+  id           String        @id @default(cuid())
+  tenantId     String
+  ats          ConnectorKind
+  board        String // greenhouse board token / lever site
+  encryptedKey String        @db.Text
+  authorizedBy String // employer contact who granted it
+  expiresAt    DateTime?
+  createdAt    DateTime      @default(now())
+  tenant       Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, ats, board])
+}
+
 // ---------- Identity (Auth.js adapter tables) ----------
 
 model User {
   id            String    @id @default(cuid())
-  email         String    @unique @db.Citext
+  tenantId      String
+  tenant        Tenant    @relation(fields: [tenantId], references: [id])
+  email         String    @db.Citext
   emailVerified DateTime?
   name          String?
   image         String?
@@ -127,6 +166,8 @@ model User {
   notifications Notification[]
   auditLogs     AuditLog[]
   applyPolicy   ApplyPolicy?
+
+  @@unique([tenantId, email])
 }
 
 model Account {

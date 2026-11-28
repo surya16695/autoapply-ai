@@ -1,0 +1,79 @@
+# One Deployment per worker role so each scales on its own queue depth (KEDA).
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: worker-apply, labels: { app: worker, role: apply } }
+spec:
+  replicas: 2
+  selector: { matchLabels: { app: worker, role: apply } }
+  template:
+    metadata: { labels: { app: worker, role: apply } }
+    spec:
+      serviceAccountName: autoapply-worker # IRSA → S3 + KMS only
+      securityContext: { runAsNonRoot: true, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: worker
+          image: ghcr.io/surya16695/autoapply-worker:latest
+          env:
+            - { name: WORKER_ROLES, value: apply }
+            - { name: BROWSER_CONCURRENCY, value: "4" }
+            - { name: SELENIUM_REMOTE_URL, value: "http://selenium-hub:4444/wd/hub" }
+          envFrom: [{ secretRef: { name: autoapply-env } }]
+          resources: { requests: { cpu: 250m, memory: 512Mi }, limits: { memory: 1Gi } }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: false, capabilities: { drop: [ALL] } }
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata: { name: worker-apply }
+spec:
+  scaleTargetRef: { name: worker-apply }
+  minReplicaCount: 1
+  maxReplicaCount: 30
+  triggers:
+    - type: redis
+      metadata: { address: redis:6379, listName: "bull:apply.browser:wait", listLength: "20" }
+---
+# Selenium Grid nodes autoscale on pending session requests (official KEDA selenium-grid scaler).
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata: { name: selenium-chrome }
+spec:
+  scaleTargetRef: { name: selenium-node-chrome }
+  minReplicaCount: 1
+  maxReplicaCount: 60
+  triggers:
+    - type: selenium-grid
+      metadata: { url: "http://selenium-hub:4444/graphql", browserName: chrome }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: worker-ai, labels: { app: worker, role: ai } }
+spec:
+  replicas: 2
+  selector: { matchLabels: { app: worker, role: ai } }
+  template:
+    metadata: { labels: { app: worker, role: ai } }
+    spec:
+      serviceAccountName: autoapply-worker
+      containers:
+        - name: worker
+          image: ghcr.io/surya16695/autoapply-worker:latest
+          env: [{ name: WORKER_ROLES, value: "ai,match,ingest" }]
+          envFrom: [{ secretRef: { name: autoapply-env } }]
+          resources: { requests: { cpu: 500m, memory: 512Mi }, limits: { memory: 1Gi } }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: worker-notify, labels: { app: worker, role: notify } }
+spec:
+  replicas: 1 # scheduler role: exactly one replica runs the repeatable job schedulers
+  selector: { matchLabels: { app: worker, role: notify } }
+  template:
+    metadata: { labels: { app: worker, role: notify } }
+    spec:
+      serviceAccountName: autoapply-worker
+      containers:
+        - name: worker
+          image: ghcr.io/surya16695/autoapply-worker:latest
+          env: [{ name: WORKER_ROLES, value: notify }]
+          envFrom: [{ secretRef: { name: autoapply-env } }]
+          resources: { requests: { cpu: 100m, memory: 256Mi } }
