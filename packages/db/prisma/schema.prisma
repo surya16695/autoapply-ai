@@ -1,0 +1,433 @@
+// AutoApply AI — PostgreSQL schema (Prisma). Requires the `vector` (pgvector) and `citext` extensions.
+// Conventions: cuid ids, created/updated timestamps, soft-delete only where GDPR erasure is handled by a job.
+
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  extensions = [vector, citext, pgcrypto]
+}
+
+enum Role {
+  USER
+  SUPPORT
+  ADMIN
+}
+
+enum Plan {
+  FREE
+  PRO
+  TEAM
+}
+
+enum WorkMode {
+  REMOTE
+  HYBRID
+  ONSITE
+}
+
+enum ExperienceLevel {
+  INTERN
+  ENTRY
+  MID
+  SENIOR
+  LEAD
+  EXECUTIVE
+}
+
+enum ResumeKind {
+  ORIGINAL
+  ATS_OPTIMIZED
+  TAILORED
+}
+
+enum ResumeStatus {
+  UPLOADED
+  PARSING
+  PARSED
+  FAILED
+}
+
+enum ConnectorKind {
+  GREENHOUSE
+  LEVER
+  WORKDAY
+  ASHBY
+  SMARTRECRUITERS
+  LINKEDIN
+  INDEED
+  ZIPRECRUITER
+  GLASSDOOR
+  MONSTER
+  NAUKRI
+  WELLFOUND
+}
+
+enum SubmissionMode {
+  API_SUBMIT
+  BROWSER_SUBMIT
+  ASSISTED
+  HANDOFF
+}
+
+enum ApplicationStatus {
+  QUEUED // waiting for a browser worker
+  READY // prepared, awaiting user action (assisted / handoff)
+  NEEDS_USER // automation stopped: captcha, login wall, unknown required question
+  SUBMITTING
+  APPLIED
+  VIEWED
+  IN_REVIEW
+  INTERVIEW
+  REJECTED
+  OFFER
+  WITHDRAWN
+  FAILED
+}
+
+enum ConsentType {
+  TERMS
+  PRIVACY
+  AI_PROCESSING
+  AUTO_SUBMIT
+  MARKETING_EMAIL
+  SENSITIVE_ANSWERS // EEO / diversity questions
+}
+
+// ---------- Identity (Auth.js adapter tables) ----------
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique @db.Citext
+  emailVerified DateTime?
+  name          String?
+  image         String?
+  passwordHash  String? // argon2id; null for OAuth-only users
+  role          Role      @default(USER)
+  plan          Plan      @default(FREE)
+  timezone      String    @default("UTC")
+  stripeCustomerId String? @unique
+  deletedAt     DateTime? // erasure requested; hard-deleted by gdpr-erasure job after grace period
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  accounts      Account[]
+  sessions      Session[]
+  profile       Profile?
+  resumes       Resume[]
+  searches      SavedSearch[]
+  connections   PlatformConnection[]
+  matches       JobMatch[]
+  applications  Application[]
+  consents      Consent[]
+  notifications Notification[]
+  auditLogs     AuditLog[]
+  applyPolicy   ApplyPolicy?
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text // encrypted at application layer
+  access_token      String? @db.Text // encrypted at application layer
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+  user              User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+// ---------- Candidate profile ----------
+
+model Profile {
+  id                 String   @id @default(cuid())
+  userId             String   @unique
+  headline           String?
+  phone              String? // encrypted
+  location           String?
+  linkedinUrl        String?
+  githubUrl          String?
+  portfolioUrl       String?
+  workAuthorization  String? // e.g. "Indian citizen", "US H-1B"
+  noticePeriodDays   Int?
+  // Reusable answers to common screening questions, keyed by normalized question.
+  screeningAnswers   Json     @default("{}")
+  user               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  updatedAt          DateTime @updatedAt
+}
+
+model Resume {
+  id            String       @id @default(cuid())
+  userId        String
+  kind          ResumeKind   @default(ORIGINAL)
+  parentId      String? // ATS / tailored versions point at their original
+  label         String
+  s3Key         String
+  mimeType      String
+  sizeBytes     Int
+  sha256        String
+  rawText       String?      @db.Text
+  parsed        Json? // ParsedResume
+  atsScore      Int?
+  atsReport     Json?
+  status        ResumeStatus @default(UPLOADED)
+  isDefault     Boolean      @default(false)
+  embeddingModel String?
+  embedding     Unsupported("vector(1536)")?
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  user          User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  parent        Resume?      @relation("ResumeVersions", fields: [parentId], references: [id], onDelete: Cascade)
+  versions      Resume[]     @relation("ResumeVersions")
+  applications  Application[]
+
+  @@index([userId, kind])
+  @@unique([userId, sha256, kind])
+}
+
+// ---------- Search ----------
+
+model SavedSearch {
+  id               String            @id @default(cuid())
+  userId           String
+  name             String
+  query            String
+  keywords         String[]
+  titles           String[]
+  locations        String[]
+  workModes        WorkMode[]
+  salaryMin        Int?
+  salaryMax        Int?
+  currency         String            @default("INR")
+  experienceLevels ExperienceLevel[]
+  excludedCompanies String[]
+  isActive         Boolean           @default(true) // continuously searched by scheduler
+  lastRunAt        DateTime?
+  createdAt        DateTime          @default(now())
+  user             User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([isActive, lastRunAt])
+  @@index([userId])
+}
+
+model RecentSearch {
+  id        String   @id @default(cuid())
+  userId    String
+  query     String
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt(sort: Desc)])
+}
+
+// ---------- Jobs ----------
+
+model Company {
+  id          String  @id @default(cuid())
+  name        String
+  normalized  String  @unique
+  domain      String?
+  // ATS board slugs discovered for this company (e.g. greenhouse: "stripe")
+  atsBoards   Json    @default("{}")
+  jobs        Job[]
+}
+
+model Job {
+  id              String           @id @default(cuid())
+  source          ConnectorKind
+  externalId      String
+  url             String
+  canonicalUrl    String
+  fingerprint     String // cross-source dedupe (company|title|location)
+  title           String
+  companyId       String
+  location        String?
+  workMode        WorkMode?
+  salaryMin       Int?
+  salaryMax       Int?
+  currency        String?
+  experienceLevel ExperienceLevel?
+  description     String           @db.Text
+  requiredSkills  String[]
+  postedAt        DateTime?
+  closedAt        DateTime?
+  embeddingModel  String?
+  embedding       Unsupported("vector(1536)")?
+  firstSeenAt     DateTime         @default(now())
+  lastSeenAt      DateTime         @default(now())
+
+  company         Company          @relation(fields: [companyId], references: [id])
+  matches         JobMatch[]
+  applications    Application[]
+
+  @@unique([source, externalId])
+  @@index([fingerprint])
+  @@index([closedAt, postedAt])
+}
+
+model JobMatch {
+  id             String   @id @default(cuid())
+  userId         String
+  jobId          String
+  resumeId       String
+  score          Int
+  breakdown      Json
+  matchedSkills  String[]
+  missingSkills  String[]
+  eligible       Boolean
+  decision       String // submit | queue_for_review | skip
+  decisionReasons String[]
+  createdAt      DateTime @default(now())
+
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  job            Job      @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, jobId])
+  @@index([userId, score(sort: Desc)])
+}
+
+// ---------- Connections & applications ----------
+
+model PlatformConnection {
+  id              String         @id @default(cuid())
+  userId          String
+  kind            ConnectorKind
+  mode            SubmissionMode
+  // Encrypted (AES-256-GCM, KMS data key). NEVER store user passwords for third-party sites.
+  encryptedCredentials String?   @db.Text
+  externalAccountLabel String?
+  status          String         @default("active") // active | revoked | error
+  lastError       String?
+  connectedAt     DateTime       @default(now())
+  revokedAt       DateTime?
+  user            User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, kind])
+}
+
+model ApplyPolicy {
+  userId                 String  @id
+  minMatchScore          Int     @default(80)
+  autoSubmit             Boolean @default(false)
+  dailyCap               Int     @default(25)
+  perCompanyCooldownDays Int     @default(30)
+  maxPerCompanyPer30d    Int     @default(3)
+  paused                 Boolean @default(false)
+  user                   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Application {
+  id               String            @id @default(cuid())
+  publicId         String            @unique // shown in emails, e.g. AA-7K2M9Q
+  userId           String
+  jobId            String
+  resumeId         String
+  mode             SubmissionMode
+  status           ApplicationStatus @default(READY)
+  matchScore       Int
+  fingerprint      String
+  coverLetter      String?           @db.Text
+  answers          Json              @default("{}")
+  externalRef      String? // id returned by ATS on submission
+  submittedAt      DateTime?
+  lastStatusAt     DateTime          @default(now())
+  idempotencyKey   String            @unique // userId:fingerprint — DB-level duplicate guard
+  failureReason    String?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+
+  user             User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  job              Job               @relation(fields: [jobId], references: [id])
+  resume           Resume            @relation(fields: [resumeId], references: [id])
+  events           ApplicationEvent[]
+
+  @@index([userId, status])
+  @@index([userId, submittedAt(sort: Desc)])
+}
+
+model ApplicationEvent {
+  id            String            @id @default(cuid())
+  applicationId String
+  status        ApplicationStatus
+  source        String // system | user | email_parser | ats_webhook
+  note          String?
+  createdAt     DateTime          @default(now())
+  application   Application       @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+
+  @@index([applicationId, createdAt])
+}
+
+// ---------- Compliance ----------
+
+model Consent {
+  id        String      @id @default(cuid())
+  userId    String
+  type      ConsentType
+  version   String // policy document version
+  granted   Boolean
+  ip        String?
+  userAgent String?
+  createdAt DateTime    @default(now())
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, type, createdAt(sort: Desc)])
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  userId     String?
+  actor      String // user:<id> | system:<worker> | admin:<id>
+  action     String // e.g. application.submitted, connection.created, resume.deleted
+  targetType String?
+  targetId   String?
+  metadata   Json     @default("{}")
+  ip         String?
+  createdAt  DateTime @default(now())
+  user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([action, createdAt])
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  channel   String   @default("email")
+  template  String // application_submitted | application_ready | daily_summary | weekly_summary
+  dedupeKey String   @unique // e.g. daily_summary:<userId>:2026-11-28
+  payload   Json
+  status    String   @default("queued") // queued | sent | failed | suppressed
+  providerMessageId String?
+  sentAt    DateTime?
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt(sort: Desc)])
+}

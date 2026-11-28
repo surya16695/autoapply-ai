@@ -1,0 +1,34 @@
+import { Builder, type WebDriver } from "selenium-webdriver";
+import chrome from "selenium-webdriver/chrome.js";
+import remote from "selenium-webdriver/remote/index.js";
+
+/**
+ * One isolated browser session per application. Sessions run on a Selenium Grid
+ * (docker-compose locally, Grid 4 + KEDA autoscaling on Kubernetes). Parallelism is set by
+ * BullMQ worker concurrency × worker replicas, bounded by Grid node slots.
+ *
+ * We identify honestly: no stealth plugins, no user-agent spoofing, no fingerprint evasion.
+ */
+export async function createDriver(): Promise<WebDriver> {
+  const options = new chrome.Options()
+    .addArguments("--headless=new", "--no-sandbox", "--disable-dev-shm-usage", "--window-size=1366,900")
+    .addArguments("--lang=en-US");
+  const driver = await new Builder()
+    .forBrowser("chrome")
+    .usingServer(process.env.SELENIUM_REMOTE_URL ?? "http://localhost:4444/wd/hub")
+    .setChromeOptions(options)
+    .build();
+  // Make local resume files uploadable to remote Grid nodes.
+  driver.setFileDetector(new remote.FileDetector());
+  await driver.manage().setTimeouts({ pageLoad: 45_000, implicit: 0, script: 20_000 });
+  return driver;
+}
+
+export async function withDriver<T>(fn: (d: WebDriver) => Promise<T>): Promise<T> {
+  const d = await createDriver();
+  try {
+    return await fn(d);
+  } finally {
+    await d.quit().catch(() => undefined);
+  }
+}

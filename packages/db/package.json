@@ -1,0 +1,16 @@
+{
+  "name": "@autoapply/db",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "exports": { ".": "./src/index.ts", "./crypto": "./src/crypto.ts" },
+  "scripts": {
+    "generate": "prisma generate",
+    "migrate": "prisma migrate dev",
+    "post-migrate": "prisma db execute --file prisma/post-migrate.sql",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": { "@prisma/client": "^6.1.0" },
+  "devDependencies": { "prisma": "^6.1.0", "tsx": "^4.19.0", "typescript": "^5.7.2", "@types/node": "^22.10.0" }
+}
