@@ -1,5 +1,5 @@
-import { resolveTarget, type CandidateProfile, limiterKeys, LIMITS } from "@autoapply/automation";
-import { adapterFor, withDriver } from "@autoapply/automation/selenium";
+import { adapterFor, humanPaceMs, limiterKeys, LIMITS, resolveTarget, type CandidateProfile } from "@autoapply/automation";
+import { SeleniumPort, withDriver } from "@autoapply/automation/selenium";
 import { createRegistry } from "@autoapply/connectors";
 import { decryptField } from "@autoapply/db/crypto";
 import { prisma } from "@autoapply/db";
@@ -88,7 +88,7 @@ export async function applyBrowser({ applicationId }: { applicationId: string })
   const resumePath = await toTempFile(original.s3Key, `${profile.firstName}_${profile.lastName}_Resume.${original.mimeType === "application/pdf" ? "pdf" : "docx"}`);
 
   try {
-    const outcome = await withDriver((driver) => adapterFor(target.ats).apply(driver, target.applyUrl, profile, { resumePath }, { dryRun: env.dryRunApply }));
+    const outcome = await withDriver((driver) => adapterFor(target.ats).apply(new SeleniumPort(driver), target.applyUrl, profile, { resumePath }, { dryRun: env.dryRunApply, paceMs: () => humanPaceMs() }));
     if (outcome.screenshotPng) await putObject(`evidence/${app.userId}/${app.id}.png`, Buffer.from(outcome.screenshotPng, "base64"), "image/png");
 
     if (outcome.status === "submitted") {

@@ -16,6 +16,8 @@ jobs:
       - run: pnpm install --frozen-lockfile=false
       - run: pnpm db:generate
       - run: pnpm test
+      - run: pnpm --filter @autoapply/automation exec playwright install --with-deps chromium
+      - run: pnpm test:e2e
       - run: pnpm typecheck
 
   security:

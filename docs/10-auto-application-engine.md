@@ -53,6 +53,8 @@ stateDiagram-v2
 ```
 
 ## 11.4 Form filling (`BaseAtsAdapter.apply`)
+Adapters run against a small `BrowserPort` interface (`packages/automation/src/form-runner.ts`): `SeleniumPort` in production on the Grid, `PlaywrightPort` in the end-to-end tests — so the tests drive the exact production adapter code in a real Chrome.
+
 1. Open apply URL in a fresh, isolated session (no shared cookies between users).
 2. Adapter hook (e.g. click "Apply").
 3. Wait for form; **check blockers** (reCAPTCHA/hCaptcha/Turnstile iframes, password fields).

@@ -30,7 +30,7 @@ autoapply-ai/
 │   ├── core/                        # Pure domain logic (no I/O) — fully unit-tested
 │   │   └── src/ resume-parser · skills · ats · embeddings · matcher · policy · text · types
 │   ├── automation/                  # Redirect resolver, field mapper, Selenium adapters
-│   │   └── src/ resolver · field-mapper · rate-limit · selenium/{driver,base-adapter,adapters}
+│   │   └── src/ resolver · field-mapper · discover · form-runner (BrowserPort) · adapters · selenium/{driver,port}
 │   ├── connectors/                  # Job-source connectors (Greenhouse, Lever, handoff boards)
 │   ├── db/                          # Prisma schema, client, pgvector helpers, field crypto, seed
 │   └── email/                       # Templates + SendGrid sender
@@ -39,6 +39,7 @@ autoapply-ai/
 ├── infra/
 │   ├── docker/                      # docker-compose (PG, Redis, ES, MinIO, Mailpit, Selenium Grid), Dockerfiles
 │   └── k8s/base/                    # Deployments, HPA, KEDA ScaledObjects, Ingress, NetworkPolicies
+├── tests/                           # Cross-package pipeline test
 ├── docs/                            # This design set + research
 └── .github/workflows/ci.yml         # Tests, typecheck, gitleaks, trivy
 ```

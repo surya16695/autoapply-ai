@@ -43,9 +43,18 @@ Watch the browsers at http://localhost:4444 (Selenium Grid UI). Emails are caugh
 
 ## Tests
 ```bash
-pnpm test        # core (parser, ATS, matcher, policy), connectors, automation (resolver, field mapper), email
+pnpm test        # unit: core, connectors, automation, email + cross-package pipeline test (tests/)
+pnpm test:e2e    # real headless Chrome: production adapters fill & submit mock Greenhouse/Lever forms
 ```
-These test packages run without installing dependencies: `node --test packages/*/test/*.test.ts` (Node 22.18+).
+| Suite | What it proves |
+|---|---|
+| `packages/core` (7) | resume parsing, skills, ATS score, matching, policy (threshold, caps, dedupe, consent) |
+| `packages/connectors` (4) | Greenhouse/Lever listing normalisation, employer-key submit, handoff-only boards |
+| `packages/automation` (5 + 9 e2e) | redirect resolver, field mapper; **in Chrome**: Greenhouse & Lever submit with correct values + resume upload, CAPTCHA / login wall / unknown question / consent box stop before submitting, hidden CAPTCHA ignored, dry run never submits |
+| `packages/email` (3) | required fields present, HTML escaped, summaries |
+| `tests/pipeline` (1) | resume → listings → match → decide → redirect → form plan → email, incl. cross-post dedupe and daily cap |
+
+Unit tests run with no install (`node --test …`, Node ≥ 22.18). The e2e suite needs Playwright + Chrome (CI installs them) and skips itself otherwise.
 
 ## Apply pipeline
 ```
